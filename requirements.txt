@@ -1,0 +1,12 @@
+# Database synchronization script dependencies
+pymysql>=1.0.2
+PyYAML>=6.0
+cryptography>=3.4.8
+
+# Optional: For better log formatting
+colorlog>=6.6.0
+
+# Testing dependencies
+pytest>=7.0.0
+pytest-cov>=4.0.0
+pytest-mock>=3.10.0
