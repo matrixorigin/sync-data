@@ -1,11 +1,17 @@
-config.yaml
-config.yml
-config_encrypted.yaml
-*.yaml
-*.yml
+key_file
+*.pem
+*.p12
+*.pfx
 
-.key
-*.key
+# Environment-specific configurations
+config/
+configs/
+configs_*/
+
+# Environment files (but allow env.example)
+.env
+.env.local
+.env.production
 
 .env
 .env.local

@@ -1,0 +1,73 @@
+# Test configuration file for database synchronization
+# This file is used for testing purposes only
+
+database:
+  source:
+    host: localhost
+    port: 6001
+    user: dump
+    password: 111
+    database: test_source_db
+    charset: utf8mb4
+    
+  target:
+    host: localhost
+    port: 6001
+    user: dump
+    password: 111
+    database: test_target_db
+    charset: utf8mb4
+
+sync:
+  databases:
+    - source_db: "test_source_db"
+      target_db: "test_target_db"
+      tables:
+        - "users"
+        - "products"
+        - "orders"
+        - "order_items"
+    - source_db: "test_all_tables_db"
+      target_db: "test_all_tables_target"
+      tables: []  # 空列表，用于测试自动获取所有表的功能
+  parallel: false
+  timeout: 300
+  chunk_size: 1000
+  skip_errors: true
+  dry_run: false
+
+paths:
+  export_dir: /tmp/test_export
+  log_dir: /tmp/test_logs
+  backup_dir: /tmp/test_backup
+  temp_dir: /tmp/test_temp
+  archive_dir: /tmp/test_archive
+
+tools:
+  mo_dump_path: /usr/local/bin/mo-dump
+
+retry:
+  max_attempts: 3
+  delay: 5
+  backoff_factor: 2.0
+  max_delay: 300
+  jitter: true
+
+logging:
+  level: INFO
+  format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+  max_size: 10MB
+  backup_count: 5
+  console_output: true
+  file_output: true
+
+# Additional test-specific configurations
+test_settings:
+  mock_database: true
+  test_timeout: 30
+  cleanup_after_test: true
+  preserve_logs: false
+
+security:
+  key_file: /tmp/test_key
+  automated_testing: true

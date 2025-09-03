@@ -6,7 +6,7 @@ Responsible for loading, validating and managing configuration files
 
 import os
 import yaml
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, asdict
 import logging
 
@@ -18,7 +18,6 @@ class DatabaseConfig:
     port: int
     user: str
     password: str
-    database: str = ""
 
     def validate(self) -> bool:
         """Validate configuration validity"""
@@ -38,10 +37,15 @@ class SyncConfig:
     """Synchronization configuration"""
     source_db: str
     target_db: str
+    tables: Optional[List[str]] = None  # None or empty list means sync all tables
 
     def validate(self) -> bool:
         """Validate configuration validity"""
         return bool(self.source_db and self.target_db)
+
+    def get_tables_to_sync(self) -> List[str]:
+        """Get list of tables to synchronize"""
+        return self.tables if self.tables else []
 
 
 @dataclass
@@ -71,7 +75,7 @@ class PathConfig:
                 print(f"Failed to clean up {self.temp_dir}: {e}")
         else:
             print(f"{self.temp_dir} does not exist, no cleanup needed.")
-            
+
         if os.path.exists(self.log_dir):
             print(f"Cleaning up {self.log_dir}")
             try:
@@ -94,15 +98,30 @@ class RetryConfig:
         return self.max_retries > 0 and self.retry_delay >= 0
 
 
+@dataclass
+class SecurityConfig:
+    """Security configuration"""
+    key_file: str
+    automated_testing: bool = False
+
+    def validate(self) -> bool:
+        """Validate configuration validity"""
+        return bool(self.key_file)
+
+    def get_key_file_path(self) -> str:
+        """Get the key file path"""
+        return self.key_file
+
+
 class ConfigurationValidator:
     """Configuration Validator"""
-    
+
     @staticmethod
     def validate_database_config(config: Dict[str, Any]) -> bool:
         """Validate database configuration"""
         required_keys = ['host', 'port', 'user', 'password']
         return all(key in config for key in required_keys)
-    
+
     @staticmethod
     def validate_sync_config(config: Dict[str, Any]) -> bool:
         """Validate synchronization configuration"""
@@ -112,7 +131,7 @@ class ConfigurationValidator:
         elif 'tables' in config:
             return isinstance(config['tables'], list) and len(config['tables']) > 0
         return False
-    
+
     @staticmethod
     def validate_path_config(config: Dict[str, Any]) -> bool:
         """Validate path configuration"""
@@ -122,7 +141,7 @@ class ConfigurationValidator:
         elif 'export_dir' in config and 'log_dir' in config:
             return True
         return False
-    
+
     @staticmethod
     def validate_retry_config(config: Dict[str, Any]) -> bool:
         """Validate retry configuration"""
@@ -133,139 +152,121 @@ class ConfigurationValidator:
             return True
         return False
 
+    @staticmethod
+    def validate_security_config(config: Dict[str, Any]) -> bool:
+        """Validate security configuration"""
+        if 'security' not in config:
+            return True  # Security config is optional
+        security = config['security']
+        return 'key_file' in security
+
 
 class ConfigurationManager:
     """Configuration Manager"""
-    
+
     def __init__(self, config_path: Optional[str] = None):
         self.config_path = config_path
         self.logger = logging.getLogger(__name__)
         self.config = self._load_config()
         self._validate_config()
-    
+
     def _load_config(self) -> Dict[str, Any]:
         """Load configuration file"""
-        if self.config_path and os.path.exists(self.config_path):
-            try:
-                with open(self.config_path, 'r', encoding='utf-8') as f:
-                    config = yaml.safe_load(f)
-                    self.logger.info(f"Configuration file loaded: {self.config_path}")
-                    return self._decrypt_passwords(config)
-            except Exception as e:
-                self.logger.error(f"Failed to load configuration file: {e}")
-                self.logger.info("Using default configuration...")
-        
-        return self._get_default_config()
-    
+        if not self.config_path:
+            raise ValueError("Configuration file path is required")
+
+        if not os.path.exists(self.config_path):
+            raise FileNotFoundError(f"Configuration file not found: {self.config_path}")
+
+        try:
+            with open(self.config_path, 'r', encoding='utf-8') as f:
+                config = yaml.safe_load(f)
+                self.logger.info(f"Configuration file loaded: {self.config_path}")
+                return self._decrypt_passwords(config)
+        except Exception as e:
+            self.logger.error(f"Failed to load configuration file: {e}")
+            raise ValueError(f"Failed to load configuration file: {e}")
+
     def _decrypt_passwords(self, config: Dict[str, Any]) -> Dict[str, Any]:
         """Decrypt passwords in configuration file"""
         try:
             from .password_manager import PasswordManager
-            # Check if we're in an automated test environment
-            automated_testing = os.environ.get('AUTOMATED_TESTING') == 'true'
-            manager = PasswordManager(automated_testing=automated_testing)
-            
+            # Get security configuration from config directly
+            security = config.get('security', {})
+            key_file = security.get('key_file', '.key')
+            automated_testing = security.get('automated_testing', False)
+
+            manager = PasswordManager(
+                key_file=key_file,
+                automated_testing=automated_testing
+            )
+
             # Decrypt source database password
             if 'database' in config and 'source' in config['database']:
                 if 'password' in config['database']['source']:
                     decrypted = manager.decrypt_password(config['database']['source']['password'])
                     if decrypted:
                         config['database']['source']['password'] = decrypted
-            
+
             # Decrypt target database password
             if 'database' in config and 'target' in config['database']:
                 if 'password' in config['database']['target']:
                     decrypted = manager.decrypt_password(config['database']['target']['password'])
                     if decrypted:
                         config['database']['target']['password'] = decrypted
-            
+
             self.logger.info("Password fields automatically decrypted")
-            
+
         except ImportError:
             self.logger.warning("Password management tool not found, using plain text passwords")
         except Exception as e:
             self.logger.error(f"Password decryption failed: {e}")
-        
+
         return config
-    
-    def _get_default_config(self) -> Dict[str, Any]:
-        """Get default configuration"""
-        return {
-            'database': {
-                'source': {
-                    'host': '10.96.8.130',
-                    'port': 6001,
-                    'user': 'amway_dev:admin',
-                    'password': 'amway123'
-                },
-                'target': {
-                    'host': '10.96.8.115',
-                    'port': 80,
-                    'user': 'amway_mo1:admin',
-                    'password': 'Amway123'
-                }
-            },
-            'sync': {
-                'databases': [
-                    {'source_db': 'ca_ai', 'target_db': 'ca_ai'},
-                    {'source_db': 'kf_aiportal', 'target_db': 'kf_aiportal'}
-                ]
-            },
-            'paths': {
-                'temp_dir': '/tmp/sync_temp',
-                'log_dir': '/tmp/sync_logs'
-            },
-            'retry': {
-                'max_retries': 3,
-                'retry_delay': 5
-            },
-            'test_settings': {
-                'cleanup_after_test': False
-            }
-        }
-    
+
+
+
     def _validate_config(self):
         """Validate configuration validity"""
         validator = ConfigurationValidator()
-        
+
         # Validate database configuration
         if not validator.validate_database_config(self.config.get('database', {}).get('source', {})):
             raise ValueError("Source database configuration invalid")
         if not validator.validate_database_config(self.config.get('database', {}).get('target', {})):
             raise ValueError("Target database configuration invalid")
-        
+
         # Validate synchronization configuration
         if not validator.validate_sync_config(self.config.get('sync', {})):
             raise ValueError("Synchronization configuration invalid")
-        
+
         # Validate path configuration
         if not validator.validate_path_config(self.config.get('paths', {})):
             raise ValueError("Path configuration invalid")
-        
+
         # Validate retry configuration
         if not validator.validate_retry_config(self.config.get('retry', {})):
             raise ValueError("Retry configuration invalid")
-        
+
+        # Validate security configuration
+        if not validator.validate_security_config(self.config):
+            raise ValueError("Security configuration invalid")
+
         self.logger.info("Configuration validation passed")
-    
+
     def get_database_configs(self) -> tuple[DatabaseConfig, DatabaseConfig]:
         """Get database configurations"""
         source_config = DatabaseConfig(**self.config['database']['source'])
         target_config = DatabaseConfig(**self.config['database']['target'])
         return source_config, target_config
-    
+
     def get_sync_configs(self) -> list[SyncConfig]:
         """Get synchronization configuration list"""
         if 'databases' in self.config['sync']:
             return [SyncConfig(**db) for db in self.config['sync']['databases']]
-        elif 'tables' in self.config['sync']:
-            # For tables format, create sync configs using database names from config
-            source_db = self.config['database']['source'].get('database', 'test')
-            target_db = self.config['database']['target'].get('database', 'test')
-            return [SyncConfig(source_db=source_db, target_db=target_db)]
         else:
             return []
-    
+
     def get_path_config(self) -> PathConfig:
         """Get path configuration"""
         # Handle both temp_dir and export_dir formats
@@ -276,13 +277,13 @@ class ConfigurationManager:
             temp_dir = paths['export_dir']
         else:
             temp_dir = '/tmp/sync_temp'
-            
+
         log_dir = paths.get('log_dir', '/tmp/sync_logs')
-        
+
         path_config = PathConfig(temp_dir=temp_dir, log_dir=log_dir)
         path_config.ensure_directories()
         return path_config
-    
+
     def get_retry_config(self) -> RetryConfig:
         """Get retry configuration"""
         # Handle both max_retries/retry_delay and max_attempts/delay formats
@@ -296,16 +297,23 @@ class ConfigurationManager:
         else:
             max_retries = 3
             retry_delay = 5
-            
+
         return RetryConfig(max_retries=max_retries, retry_delay=retry_delay)
-    
+
+    def get_security_config(self) -> SecurityConfig:
+        """Get security configuration"""
+        security = self.config.get('security', {})
+        key_file = security.get('key_file', '.key')
+        automated_testing = security.get('automated_testing', False)
+        return SecurityConfig(key_file=key_file, automated_testing=automated_testing)
+
     def get_config_summary(self) -> str:
         """Get configuration summary"""
         source_config, target_config = self.get_database_configs()
         sync_configs = self.get_sync_configs()
         path_config = self.get_path_config()
         retry_config = self.get_retry_config()
-        
+
         summary = f"""
 Configuration Summary:
 Source Database: {source_config.host}:{source_config.port}/{source_config.user}
@@ -317,18 +325,18 @@ Max Retry Count: {retry_config.max_retries}
 Retry Delay: {retry_config.retry_delay} seconds
 """
         return summary
-    
+
     def should_cleanup_after_test(self) -> bool:
         """Check if cleanup should be performed after test"""
         return self.config.get('test_settings', {}).get('cleanup_after_test', False)
-    
+
     def cleanup_test_directories(self):
         """Clean up test directories if cleanup_after_test is enabled"""
         if self.should_cleanup_after_test():
             path_config = self.get_path_config()
             path_config.cleanup_directories()
             self.logger.info("Test directories cleaned up")
-    
+
     def save_config(self, output_path: str):
         """Save configuration to file"""
         try:
@@ -337,16 +345,16 @@ Retry Delay: {retry_config.retry_delay} seconds
             self.logger.info(f"Configuration saved to: {output_path}")
         except Exception as e:
             self.logger.error(f"Failed to save configuration: {e}")
-    
+
     def update_config(self, key_path: str, value: Any):
         """Update configuration value"""
         keys = key_path.split('.')
         current = self.config
-        
+
         for key in keys[:-1]:
             if key not in current:
                 current[key] = {}
             current = current[key]
-        
+
         current[keys[-1]] = value
         self.logger.info(f"Configuration updated: {key_path} = {value}")

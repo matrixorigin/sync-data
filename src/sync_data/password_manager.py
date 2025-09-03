@@ -5,7 +5,6 @@ Used for encrypting and decrypting sensitive information in configuration files
 """
 
 import base64
-import getpass
 import os
 import sys
 from cryptography.fernet import Fernet
@@ -19,7 +18,7 @@ class PasswordManager:
         self.automated_testing = automated_testing
         self.key = self._load_or_generate_key()
         self.cipher = Fernet(self.key)
-    
+
     def _load_or_generate_key(self):
         """Load or generate encryption key"""
         if os.path.exists(self.key_file):
@@ -30,7 +29,7 @@ class PasswordManager:
             import secrets
             password = secrets.token_urlsafe(32)
             salt = secrets.token_bytes(16)
-            
+
             kdf = PBKDF2HMAC(
                 algorithm=hashes.SHA256(),
                 length=32,
@@ -38,17 +37,17 @@ class PasswordManager:
                 iterations=100000,
             )
             key = base64.urlsafe_b64encode(kdf.derive(password.encode()))
-            
+
             # Save the key for future use
             with open(self.key_file, 'wb') as f:
                 f.write(key)
-            
+
             return key
-    
+
     def encrypt_password(self, password):
         """Encrypt password"""
         return f"ENCRYPTED:{self.cipher.encrypt(password.encode()).decode()}"
-    
+
     def decrypt_password(self, encrypted_password):
         """Decrypt password"""
         if encrypted_password.startswith("ENCRYPTED:"):
@@ -59,14 +58,14 @@ class PasswordManager:
                 print(f"Decryption failed: {e}")
                 return None
         return encrypted_password
-    
+
     def encrypt_config_file(self, input_file, output_file):
         """Encrypt configuration file"""
         import yaml
-        
+
         with open(input_file, 'r', encoding='utf-8') as f:
             config = yaml.safe_load(f)
-        
+
         # Encrypt password fields
         if 'database' in config:
             if 'source' in config['database'] and 'password' in config['database']['source']:
@@ -77,19 +76,19 @@ class PasswordManager:
                 config['database']['target']['password'] = self.encrypt_password(
                     config['database']['target']['password']
                 )
-        
+
         with open(output_file, 'w', encoding='utf-8') as f:
             yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
-        
+
         print(f"Configuration file encrypted and saved to: {output_file}")
-    
+
     def decrypt_config_file(self, input_file, output_file):
         """Decrypt configuration file"""
         import yaml
-        
+
         with open(input_file, 'r', encoding='utf-8') as f:
             config = yaml.safe_load(f)
-        
+
         # Decrypt password fields
         if 'database' in config:
             if 'source' in config['database'] and 'password' in config['database']['source']:
@@ -100,10 +99,10 @@ class PasswordManager:
                 decrypted = self.decrypt_password(config['database']['target']['password'])
                 if decrypted:
                     config['database']['target']['password'] = decrypted
-        
+
         with open(output_file, 'w', encoding='utf-8') as f:
             yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
-        
+
         print(f"Configuration file decrypted and saved to: {output_file}")
 
 def main():
@@ -112,21 +111,33 @@ def main():
         print("  python password_manager.py encrypt <input_file> <output_file>")
         print("  python password_manager.py decrypt <input_file> <output_file>")
         sys.exit(1)
-    
+
     action = sys.argv[1]
     if len(sys.argv) < 4:
         print("Error: Input and output files must be specified")
         sys.exit(1)
-    
+
     input_file = sys.argv[2]
     output_file = sys.argv[3]
-    
+
     if not os.path.exists(input_file):
         print(f"Error: Input file does not exist: {input_file}")
         sys.exit(1)
-    
-    manager = PasswordManager()
-    
+
+    # Try to load configuration for key file path
+    key_file = ".key"
+    try:
+        import yaml
+        if os.path.exists("config_enc.yaml"):
+            with open("config_enc.yaml", 'r', encoding='utf-8') as f:
+                config = yaml.safe_load(f)
+                if 'security' in config and 'key_file' in config['security']:
+                    key_file = config['security']['key_file']
+    except Exception:
+        pass  # Use default key file if config loading fails
+
+    manager = PasswordManager(key_file=key_file)
+
     if action == "encrypt":
         manager.encrypt_config_file(input_file, output_file)
     elif action == "decrypt":

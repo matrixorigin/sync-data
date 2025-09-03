@@ -1,0 +1,46 @@
+# Database synchronization configuration file (encrypted version)
+# Note: Password fields are encrypted, please use password management tool
+
+database:
+  source:
+    #host: "10.96.8.130"
+    #port: 6001
+    #user: "amway_dev:admin"
+    #password: "ENCRYPTED:amway123"
+    host: "127.0.0.1"
+    port: 6001
+    user: "dump"
+    password: "111"
+  
+  target:
+    #host: "10.96.8.115"
+    #port: 80
+    #user: "amway_mo1:admin"
+    #password: "ENCRYPTED:Amway123"
+    host: "127.0.0.1"
+    port: 6001
+    user: "dump"
+    password: "111"
+
+sync:
+  databases:
+    - source_db: "ca_ai"
+      target_db: "ca_ai"
+      tables: []  # empty list means sync all tables
+    - source_db: "kf_aiportal"
+      target_db: "kf_aiportal"
+      tables: 
+        - "users"      # only sync specified tables
+        - "products"
+        - "orders"
+
+paths:
+  temp_dir: "/tmp/temp"
+  log_dir: "/tmp/logs"
+
+retry:
+  max_retries: 3
+  retry_delay: 5
+
+tools:
+  mo_dump_path: /usr/bin/local/mo-dump
